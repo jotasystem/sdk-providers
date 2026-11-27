@@ -340,18 +340,22 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo
                 return Failure(orders.ErrorMessage!);
 
             var order = SelectRelevantOrder(orders.Data!);
-            var checkoutOrderNumber = ResolveCheckoutOrderNumber(order);
+
+            // So um pedido pago ou autorizado tem o que estornar. Um Pix que nao gerou o QR Code
+            // ou um cartao negado tambem viram pedido, e o void deles volta "309 - Transaction
+            // not available to void".
+            var checkoutOrderNumber = HasMovedMoney(order) ? ResolveCheckoutOrderNumber(order) : null;
 
             if (checkoutOrderNumber is null)
             {
                 var deleted = await _cieloLinkProvider.DeleteLinkAsync(linkId, credentials, cancellationToken);
+                if (deleted.Success)
+                    return CancelledLink(linkId, "Link de pagamento cancelado antes de qualquer pagamento.");
 
-                return deleted.Success
-                    ? new PaymentProviderResult(
-                        IsSuccess: true,
-                        Status: PaymentProviderStatusEnum.Cancelled,
-                        TransactionId: linkId,
-                        Message: "Link de pagamento cancelado antes de qualquer pagamento.")
+                // Com Quantity = 1 a tentativa sem pagamento ja encerra o link na Cielo; ninguem
+                // consegue paga-lo, entao a cobranca pode ser cancelada mesmo sem apagar o link.
+                return order is not null
+                    ? CancelledLink(linkId, "Link de pagamento ja encerrado pela Cielo, sem pagamento.")
                     : Failure(deleted.ErrorMessage!);
             }
 
@@ -540,6 +544,18 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo
                 .OrderByDescending(x => RankLinkStatus(x.Payment?.Status))
                 .ThenByDescending(x => x.CreatedDate, StringComparer.Ordinal)
                 .FirstOrDefault();
+
+        private static bool HasMovedMoney(CieloLinkOrder? order) =>
+            order?.Payment?.Status is CieloLinkStatusEnum.Paid
+                or CieloLinkStatusEnum.Authorized
+                or CieloLinkStatusEnum.AuthorizedIdPayPending;
+
+        private static PaymentProviderResult CancelledLink(string linkId, string message) =>
+            new(
+                IsSuccess: true,
+                Status: PaymentProviderStatusEnum.Cancelled,
+                TransactionId: linkId,
+                Message: message);
 
         private static int RankLinkStatus(CieloLinkStatusEnum? status) =>
             status switch

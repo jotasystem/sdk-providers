@@ -249,6 +249,63 @@ namespace JotaSystem.Sdk.Providers.Tests.Providers
             Assert.EndsWith($"/api/public/v1/products/{LinkId}", handler.Requests[2].Url);
         }
 
+        [Theory]
+        [InlineData("NotFinalized")]
+        [InlineData("Pending")]
+        [InlineData("Denied")]
+        public async Task CancelAsync_Should_Delete_The_Link_Instead_Of_Voiding_An_Unpaid_Order(string status)
+        {
+            var handler = new RecordingHttpMessageHandler(
+                CreateTokenResponse(),
+                CreateResponse($$"""
+                {
+                    "productId": "{{LinkId}}",
+                    "orders": [
+                        {
+                            "checkoutCieloOrderNumber": "9f1c2d",
+                            "payment": { "price": 200, "status": "{{status}}", "paymentMethodType": "Pix" }
+                        }
+                    ]
+                }
+                """),
+                CreateResponse(string.Empty));
+            var provider = CreateGateway(handler);
+
+            var result = await provider.CancelAsync(
+                new PaymentProviderOperation("cielo", LinkId, MethodCode: CieloMethodCodes.PaymentLink),
+                TestContext.Current.CancellationToken);
+
+            Assert.True(result.IsSuccess);
+            Assert.Equal(PaymentProviderStatusEnum.Cancelled, result.Status);
+            Assert.Equal(HttpMethod.Delete, handler.Requests[2].Method);
+            Assert.EndsWith($"/api/public/v1/products/{LinkId}", handler.Requests[2].Url);
+        }
+
+        [Fact]
+        public async Task CancelAsync_Should_Cancel_When_The_Closed_Link_Cannot_Be_Deleted_And_Nothing_Was_Paid()
+        {
+            var handler = new RecordingHttpMessageHandler(
+                CreateTokenResponse(),
+                CreateResponse($$"""
+                {
+                    "productId": "{{LinkId}}",
+                    "orders": [
+                        { "checkoutCieloOrderNumber": "9f1c2d", "payment": { "price": 200, "status": "NotFinalized" } }
+                    ]
+                }
+                """),
+                CreateResponse("""{"Message":"Product not available"}""", HttpStatusCode.BadRequest));
+            var provider = CreateGateway(handler);
+
+            var result = await provider.CancelAsync(
+                new PaymentProviderOperation("cielo", LinkId, MethodCode: CieloMethodCodes.PaymentLink),
+                TestContext.Current.CancellationToken);
+
+            Assert.True(result.IsSuccess);
+            Assert.Equal(PaymentProviderStatusEnum.Cancelled, result.Status);
+            Assert.DoesNotContain(handler.Requests, x => x.Url.EndsWith("/void", StringComparison.Ordinal));
+        }
+
         [Fact]
         public async Task CancelAsync_Should_Void_The_Checkout_Order_When_The_Link_Was_Paid()
         {
