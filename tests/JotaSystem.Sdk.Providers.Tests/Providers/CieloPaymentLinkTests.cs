@@ -249,6 +249,59 @@ namespace JotaSystem.Sdk.Providers.Tests.Providers
             Assert.EndsWith($"/api/public/v1/products/{LinkId}", handler.Requests[2].Url);
         }
 
+        // Em produção a Cielo responde 404 sem corpo ao listar os pagamentos de um link que ninguém abriu.
+        [Fact]
+        public async Task CancelAsync_Should_Delete_The_Link_When_The_Payments_Listing_Returns_Not_Found()
+        {
+            var handler = new RecordingHttpMessageHandler(
+                CreateTokenResponse(),
+                CreateResponse(string.Empty, HttpStatusCode.NotFound),
+                CreateResponse(string.Empty));
+            var provider = CreateGateway(handler);
+
+            var result = await provider.CancelAsync(
+                new PaymentProviderOperation("cielo", LinkId, MethodCode: CieloMethodCodes.PaymentLink),
+                TestContext.Current.CancellationToken);
+
+            Assert.True(result.IsSuccess);
+            Assert.Equal(PaymentProviderStatusEnum.Cancelled, result.Status);
+            Assert.Equal(HttpMethod.Delete, handler.Requests[2].Method);
+        }
+
+        [Fact]
+        public async Task CancelAsync_Should_Cancel_When_The_Link_No_Longer_Exists()
+        {
+            var handler = new RecordingHttpMessageHandler(
+                CreateTokenResponse(),
+                CreateResponse(string.Empty, HttpStatusCode.NotFound),
+                CreateResponse(string.Empty, HttpStatusCode.NotFound));
+            var provider = CreateGateway(handler);
+
+            var result = await provider.CancelAsync(
+                new PaymentProviderOperation("cielo", LinkId, MethodCode: CieloMethodCodes.PaymentLink),
+                TestContext.Current.CancellationToken);
+
+            Assert.True(result.IsSuccess);
+            Assert.Equal(PaymentProviderStatusEnum.Cancelled, result.Status);
+        }
+
+        [Fact]
+        public async Task GetAsync_Should_Keep_The_Charge_Pending_When_The_Payments_Listing_Returns_Not_Found()
+        {
+            var handler = new RecordingHttpMessageHandler(
+                CreateTokenResponse(),
+                CreateResponse(string.Empty, HttpStatusCode.NotFound),
+                CreateResponse($$"""{"id":"{{LinkId}}","shortUrl":"https://cielolink.com.br/abc123"}"""));
+            var provider = CreateGateway(handler);
+
+            var result = await provider.GetAsync(
+                new PaymentProviderQuery("cielo", LinkId, MethodCode: CieloMethodCodes.PaymentLink),
+                TestContext.Current.CancellationToken);
+
+            Assert.True(result.IsSuccess);
+            Assert.Equal(PaymentProviderStatusEnum.Pending, result.Status);
+        }
+
         [Theory]
         [InlineData("NotFinalized")]
         [InlineData("Pending")]

@@ -88,7 +88,8 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo.Link
                 body: null,
                 cancellationToken);
 
-            return response.IsSuccess
+            // Link que já não existe na Cielo não pode mais ser pago: o objetivo da exclusão está cumprido.
+            return response.IsSuccess || response.StatusCode == HttpStatusCode.NotFound
                 ? ApiResponse<bool>.CreateSuccess(true)
                 : ApiResponse<bool>.CreateFail(response.ErrorMessage!);
         }
@@ -111,6 +112,15 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo.Link
                 selectedCredentials,
                 body: null,
                 cancellationToken);
+
+            // Link sem nenhuma tentativa de pagamento: a Cielo responde 404 (sem corpo) em vez de
+            // uma lista vazia. Tratar como erro impedia consultar o status e cancelar o link.
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                return ApiResponse<CieloLinkOrderList>.CreateSuccess(new CieloLinkOrderList
+                {
+                    ProductId = linkId,
+                    RawPayload = response.Content
+                });
 
             if (!response.IsSuccess)
                 return ApiResponse<CieloLinkOrderList>.CreateFail(response.ErrorMessage!);
@@ -269,8 +279,8 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo.Link
                 var content = await response.Content.ReadAsStringAsync(cancellationToken);
 
                 return response.IsSuccessStatusCode
-                    ? new CieloLinkHttpResponse(true, content, null)
-                    : new CieloLinkHttpResponse(false, content, DescribeError(response.StatusCode, content));
+                    ? new CieloLinkHttpResponse(true, content, null, response.StatusCode)
+                    : new CieloLinkHttpResponse(false, content, DescribeError(response.StatusCode, content), response.StatusCode);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -476,6 +486,6 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo.Link
         private const string MissingOrderMessage = "Informe o numero do pedido gerado pelo Checkout Cielo.";
         private const string TimeoutMessage = "Tempo limite excedido na comunicacao com a Cielo.";
 
-        private sealed record CieloLinkHttpResponse(bool IsSuccess, string Content, string? ErrorMessage);
+        private sealed record CieloLinkHttpResponse(bool IsSuccess, string Content, string? ErrorMessage, HttpStatusCode? StatusCode = null);
     }
 }
