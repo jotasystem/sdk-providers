@@ -174,6 +174,32 @@ namespace JotaSystem.Sdk.Providers.Tests.Providers
             Assert.Equal("merchant-id", sopRequest.MerchantId);
         }
 
+        // www.pagador.com.br devolve 404 do IIS e transactionscus.pagador.com.br nao resolve:
+        // em producao o SOP vive em transaction.pagador.com.br.
+        [Fact]
+        public async Task CreateSilentOrderPostTokenAsync_Should_Use_The_Production_Hosts()
+        {
+            var handler = new RecordingHttpMessageHandler(
+                CreateResponse("""{"access_token":"oauth-token","expires_in":599}"""),
+                CreateResponse("""{"AccessToken":"sop-access-token"}""", HttpStatusCode.Created));
+            var credentials = CreateSilentOrderPostCredentials();
+            credentials.Environment = CieloEnvironmentEnum.Production;
+            var provider = CreateProvider(handler, credentials);
+
+            var result = await provider.CreateSilentOrderPostTokenAsync(
+                cancellationToken: TestContext.Current.CancellationToken);
+
+            Assert.True(result.Success);
+            Assert.Equal("production", result.Data!.Environment);
+            Assert.Equal(
+                "https://transaction.pagador.com.br/post/Scripts/silentorderpost-1.0.min.js",
+                result.Data.ScriptUrl);
+            Assert.Equal("https://auth.braspag.com.br/oauth2/token", handler.Requests[0].Url);
+            Assert.Equal(
+                "https://transaction.pagador.com.br/post/api/public/v2/accesstoken",
+                handler.Requests[1].Url);
+        }
+
         [Fact]
         public async Task CreateSilentOrderPostTokenAsync_Should_Reuse_The_Oauth_Token()
         {
