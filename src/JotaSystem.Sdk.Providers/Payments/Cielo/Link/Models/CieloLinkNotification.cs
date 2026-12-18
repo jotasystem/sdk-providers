@@ -11,6 +11,8 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo.Link.Models
     public sealed class CieloLinkNotification
     {
         private const string CheckoutOrderNumberKey = "checkoutcieloordernumber";
+        // O POST de mudanca de status do Checkout ainda usa o nome legado do "Meu Checkout" para o mesmo campo.
+        private const string LegacyCheckoutOrderNumberKey = "meucheckoutordernumber";
         private const string OrderNumberKey = "ordernumber";
         private const string ProductIdKey = "productid";
         private const string AmountKey = "amount";
@@ -29,7 +31,7 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo.Link.Models
         private CieloLinkNotification(IReadOnlyDictionary<string, string> values) => _values = values;
 
         /// <summary>Identificador do pedido gerado pelo Checkout Cielo.</summary>
-        public string? CheckoutCieloOrderNumber => Read(CheckoutOrderNumberKey);
+        public string? CheckoutCieloOrderNumber => Read(CheckoutOrderNumberKey) ?? Read(LegacyCheckoutOrderNumberKey);
 
         /// <summary>Numero do pedido informado pela loja na criacao do link.</summary>
         public string? OrderNumber => Read(OrderNumberKey);

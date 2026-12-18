@@ -458,6 +458,19 @@ namespace JotaSystem.Sdk.Providers.Tests.Providers
         }
 
         [Fact]
+        public void TryParse_Should_Read_The_Status_Change_Post_With_The_Legacy_Order_Number()
+        {
+            var notification = CieloLinkNotification.TryParse(
+                "meucheckout_order_number=ebed2e7a490b48cbab7c&amount=500&order_number=SOHSVSRG&payment_status=2"
+                + "&test_transaction=False&brand=Undefined&nsu=158001&authorization_code=851456");
+
+            Assert.NotNull(notification);
+            Assert.Equal("ebed2e7a490b48cbab7c", notification!.CheckoutCieloOrderNumber);
+            Assert.Equal("SOHSVSRG", notification.OrderNumber);
+            Assert.Equal(500, notification.Amount);
+        }
+
+        [Fact]
         public void TryParse_Should_Ignore_A_Payload_From_The_Ecommerce_Api()
         {
             var notification = CieloLinkNotification.TryParse("""{"PaymentId":"payment-id","ChangeType":1}""");
