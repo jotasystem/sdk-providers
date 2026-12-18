@@ -419,6 +419,32 @@ namespace JotaSystem.Sdk.Providers.Tests.Providers
         }
 
         [Fact]
+        public async Task ParseWebhookAsync_Should_Read_The_Status_Change_Post_Without_The_Link_Id()
+        {
+            var handler = new RecordingHttpMessageHandler(
+                CreateTokenResponse(),
+                CreateResponse("""
+                {
+                    "orderNumber": "SOHSVSRG",
+                    "payment": { "price": 500, "status": "Paid", "tid": "27633842045OSAINCR4C" }
+                }
+                """));
+            var provider = CreateGateway(handler);
+
+            var payload = "meucheckout_order_number=ebed2e7a490b48cbab7c&amount=500&order_number=SOHSVSRG"
+                          + "&payment_status=2&test_transaction=False&brand=Undefined&nsu=158001"
+                          + "&authorization_code=851456&pagador_recurrent_payment_id=00000000-0000-0000-0000-000000000000";
+
+            var webhookEvent = await provider.ParseWebhookAsync(
+                new PaymentWebhookRequest("cielo", payload, new Dictionary<string, string>()),
+                TestContext.Current.CancellationToken);
+
+            Assert.Equal("ebed2e7a490b48cbab7c", webhookEvent.TransactionId);
+            Assert.Equal(PaymentProviderStatusEnum.Paid, webhookEvent.Status);
+            Assert.Equal("SOHSVSRG", webhookEvent.Metadata!["order_number"]);
+        }
+
+        [Fact]
         public async Task ParseWebhookAsync_Should_Fall_Back_To_The_Notification_When_The_Query_Fails()
         {
             var handler = new RecordingHttpMessageHandler(

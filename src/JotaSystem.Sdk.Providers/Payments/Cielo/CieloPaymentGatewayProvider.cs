@@ -395,7 +395,10 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo
         {
             EnsureWebhookIsTrusted(request, config);
 
+            // O POST de mudanca de status nao traz o product_id, e a consulta do pedido tambem nao devolve o link:
+            // a referencia passa a ser o pedido do Checkout, e quem consome localiza a cobranca pelo order_number.
             var linkId = notification.ProductId
+                ?? notification.CheckoutCieloOrderNumber
                 ?? throw new InvalidOperationException("Notificacao do Link de Pagamento sem o identificador do link.");
             var credentials = ResolveLinkCredentials(request.Context, config);
             var confirmed = await ConfirmLinkOrderAsync(notification, credentials, cancellationToken);
