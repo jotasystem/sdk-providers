@@ -964,7 +964,12 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo
         /// </summary>
         private static PaymentProviderResult MapCreatedSale(CieloSaleResponse sale)
         {
-            var status = MapStatus(sale.Payment.Status, sale.Payment.Type);
+            // No cartão, a venda criada sem autorização concluída (status 0) é recusa: a Cielo devolve o motivo no
+            // ReturnCode (ex.: 002 Credenciais Inválidas) e a venda nunca avança sozinha para autorizada.
+            var status = IsCard(sale.Payment.Type)
+                && (CieloPaymentStatusEnum)sale.Payment.Status == CieloPaymentStatusEnum.NotFinished
+                    ? PaymentProviderStatusEnum.Failed
+                    : MapStatus(sale.Payment.Status, sale.Payment.Type);
             return MapSale(sale, status, status != PaymentProviderStatusEnum.Failed);
         }
 
@@ -972,7 +977,11 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo
         /// Na consulta, o sucesso e da propria consulta: o status recusado precisa
         /// chegar ao consumidor para atualizar a transacao.
         /// </summary>
-        private static PaymentProviderResult MapQueriedSale(CieloSaleResponse sale) =>
+        private static bool IsCard(string? type) =>
+            string.Equals(type, CieloPaymentTypes.CreditCard, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(type, CieloPaymentTypes.DebitCard, StringComparison.OrdinalIgnoreCase);
+
+                private static PaymentProviderResult MapQueriedSale(CieloSaleResponse sale) =>
             MapSale(sale, MapStatus(sale.Payment.Status, sale.Payment.Type), isSuccess: true);
 
         private static PaymentProviderResult MapSale(

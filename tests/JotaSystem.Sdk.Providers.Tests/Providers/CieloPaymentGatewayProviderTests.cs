@@ -302,6 +302,34 @@ namespace JotaSystem.Sdk.Providers.Tests.Providers
         }
 
         [Fact]
+        public async Task CreateAsync_Should_Report_Unfinished_Card_Sale_As_Failure()
+        {
+            var handler = new RecordingHttpMessageHandler(
+                CreateResponse("""
+                {
+                    "MerchantOrderId": "SOW7WWX2",
+                    "Payment": {
+                        "PaymentId": "payment-id",
+                        "Type": "CreditCard",
+                        "Amount": 1000,
+                        "Status": 0,
+                        "ReturnCode": "002",
+                        "ReturnMessage": "Credenciais Invalidas"
+                    }
+                }
+                """, HttpStatusCode.Created));
+            var provider = CreateGateway(handler);
+
+            var result = await provider.CreateAsync(
+                CreateRequest(CieloMethodCodes.CreditCard, card: new PaymentCard(Token: "card-token")),
+                TestContext.Current.CancellationToken);
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal(PaymentProviderStatusEnum.Failed, result.Status);
+            Assert.Equal("Credenciais Invalidas", result.Message);
+        }
+
+        [Fact]
         public async Task CreateAsync_Should_Use_Credentials_From_The_Integration_Context()
         {
             var handler = new RecordingHttpMessageHandler(
