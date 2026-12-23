@@ -16,6 +16,7 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo.Link
         private const string TokenPath = "api/public/v2/token";
         private const string ProductsPath = "api/public/v1/products";
         private const string OrdersPath = "api/public/v2/orders";
+        private const string RecurrencesPath = "api/public/v1/RecurrentPayment";
         private const int NameMaxLength = 128;
         private const int DescriptionMaxLength = 256;
         private const int OrderNumberMaxLength = 20;
@@ -201,6 +202,61 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo.Link
                 ? ApiResponse<CieloLinkOperationResponse>.CreateSuccess(data)
                 : ApiResponse<CieloLinkOperationResponse>.CreateFail(
                     data.ReturnMessage ?? "A Cielo recusou o cancelamento do pedido.");
+        }
+
+        public async Task<ApiResponse<CieloLinkRecurrence>> GetRecurrenceAsync(
+            string recurrentPaymentId,
+            CieloLinkCredentials? credentials = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(recurrentPaymentId))
+                return ApiResponse<CieloLinkRecurrence>.CreateFail(MissingRecurrenceMessage);
+
+            var selectedCredentials = ResolveCredentials(credentials);
+            if (selectedCredentials is null)
+                return ApiResponse<CieloLinkRecurrence>.CreateFail(MissingCredentialsMessage);
+
+            var response = await SendAsync(
+                HttpMethod.Get,
+                BuildUrl($"{RecurrencesPath}/{Escape(recurrentPaymentId)}"),
+                selectedCredentials,
+                body: null,
+                cancellationToken);
+
+            if (!response.IsSuccess)
+                return ApiResponse<CieloLinkRecurrence>.CreateFail(response.ErrorMessage!);
+
+            var data = TryDeserialize<CieloLinkRecurrence>(response.Content, out var error);
+            if (data is null)
+                return ApiResponse<CieloLinkRecurrence>.CreateFail(
+                    DescribeInvalidResponse("consultar a recorrencia do link", response.Content, error));
+
+            data.RawPayload = response.Content;
+            return ApiResponse<CieloLinkRecurrence>.CreateSuccess(data);
+        }
+
+        public async Task<ApiResponse<bool>> DeactivateRecurrenceAsync(
+            string recurrentPaymentId,
+            CieloLinkCredentials? credentials = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(recurrentPaymentId))
+                return ApiResponse<bool>.CreateFail(MissingRecurrenceMessage);
+
+            var selectedCredentials = ResolveCredentials(credentials);
+            if (selectedCredentials is null)
+                return ApiResponse<bool>.CreateFail(MissingCredentialsMessage);
+
+            var response = await SendAsync(
+                HttpMethod.Delete,
+                BuildUrl($"{RecurrencesPath}/Deactivate/{Escape(recurrentPaymentId)}"),
+                selectedCredentials,
+                body: null,
+                cancellationToken);
+
+            return response.IsSuccess
+                ? ApiResponse<bool>.CreateSuccess(true)
+                : ApiResponse<bool>.CreateFail(response.ErrorMessage!);
         }
 
         private async Task<ApiResponse<string>> GetAccessTokenAsync(
@@ -483,6 +539,7 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo.Link
         private const string MissingCredentialsMessage =
             "Credenciais da API Link de Pagamento nao foram configuradas para a integracao.";
         private const string MissingLinkMessage = "Informe o identificador do link de pagamento.";
+        private const string MissingRecurrenceMessage = "Informe o identificador da recorrencia.";
         private const string MissingOrderMessage = "Informe o numero do pedido gerado pelo Checkout Cielo.";
         private const string TimeoutMessage = "Tempo limite excedido na comunicacao com a Cielo.";
 

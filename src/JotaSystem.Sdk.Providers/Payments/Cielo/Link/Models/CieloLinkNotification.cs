@@ -23,8 +23,11 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo.Link.Models
         private const string BoletoNumberKey = "paymentboletonumber";
         private const string EndToEndIdKey = "paymentendtoendid";
         private const string RecurrentPaymentIdKey = "pagadorrecurrentpaymentid";
+        // O JSON de mudanca de status usa o nome sem o prefixo do Pagador.
+        private const string JsonRecurrentPaymentIdKey = "recurrentpaymentid";
         private const string TestTransactionKey = "testtransaction";
-        private const string CreatedDateFormat = "dd-MM-yyyy HH:mm:ss";
+        // A documentacao promete traco, mas os exemplos dela tambem trazem barra.
+        private static readonly string[] CreatedDateFormats = ["dd-MM-yyyy HH:mm:ss", "dd/MM/yyyy HH:mm:ss"];
 
         private readonly IReadOnlyDictionary<string, string> _values;
 
@@ -53,16 +56,22 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo.Link.Models
         public string? Tid => Read(TidKey);
         public string? BoletoNumber => Read(BoletoNumberKey);
         public string? EndToEndId => Read(EndToEndIdKey);
-        public string? RecurrentPaymentId => Read(RecurrentPaymentIdKey);
+
+        /// <summary>
+        /// Identificador da recorrencia. Em pagamentos avulsos a Cielo preenche o campo com um GUID zerado,
+        /// que aqui equivale a nao ter recorrencia.
+        /// </summary>
+        public string? RecurrentPaymentId =>
+            ReadRecurrentPaymentId(RecurrentPaymentIdKey) ?? ReadRecurrentPaymentId(JsonRecurrentPaymentIdKey);
 
         /// <summary>Indica que a transacao nasceu com o modo de teste da loja ligado.</summary>
         public bool IsTest => bool.TryParse(Read(TestTransactionKey), out var isTest) && isTest;
 
-        /// <summary>Criacao do pedido, no formato <c>dd-MM-yyyy HH:mm:ss</c>.</summary>
+        /// <summary>Criacao do pedido, no formato <c>dd-MM-yyyy HH:mm:ss</c> ou <c>dd/MM/yyyy HH:mm:ss</c>.</summary>
         public DateTimeOffset? CreatedDate =>
             DateTime.TryParseExact(
                 Read(CreatedDateKey),
-                CreatedDateFormat,
+                CreatedDateFormats,
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.None,
                 out var date)
@@ -91,6 +100,9 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo.Link.Models
                 ? null
                 : notification;
         }
+
+        private string? ReadRecurrentPaymentId(string key) =>
+            Read(key) is { } id && !(Guid.TryParse(id, out var guid) && guid == Guid.Empty) ? id : null;
 
         private string? Read(string key) =>
             _values.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value)

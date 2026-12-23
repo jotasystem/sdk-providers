@@ -1,4 +1,5 @@
 using JotaSystem.Sdk.Core.CrossCutting.Providers.Models;
+using JotaSystem.Sdk.Providers.Payments.Cielo.Link.Models;
 
 namespace JotaSystem.Sdk.Providers.Payments.Cielo
 {
@@ -13,6 +14,20 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo
         /// Desativar uma recorrencia ja desativada nao e erro.
         /// </summary>
         Task<PaymentProviderResult> DeactivateRecurrenceAsync(
+            string recurrentPaymentId,
+            PaymentProviderContext? context,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Desativa uma recorrencia criada pelo Link de Pagamento, que tem credenciais e endereco proprios.
+        /// </summary>
+        Task<PaymentProviderResult> DeactivateLinkRecurrenceAsync(
+            string recurrentPaymentId,
+            PaymentProviderContext? context,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>Consulta uma recorrencia do Link de Pagamento e os pedidos que ela ja gerou.</summary>
+        Task<ApiResponse<CieloLinkRecurrence>> GetLinkRecurrenceAsync(
             string recurrentPaymentId,
             PaymentProviderContext? context,
             CancellationToken cancellationToken = default);

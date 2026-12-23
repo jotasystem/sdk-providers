@@ -138,6 +138,40 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo
                 : Failure(response.ErrorMessage!);
         }
 
+        public async Task<PaymentProviderResult> DeactivateLinkRecurrenceAsync(
+            string recurrentPaymentId,
+            PaymentProviderContext? context,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(recurrentPaymentId))
+                return Failure("Informe o identificador da recorrencia.");
+
+            var credentials = ResolveLinkCredentials(context, CieloIntegrationConfig.Parse(context?.PublicConfigJson));
+            if (credentials is null)
+                return Failure(MissingLinkCredentialsMessage);
+
+            var response = await _cieloLinkProvider.DeactivateRecurrenceAsync(
+                recurrentPaymentId.Trim(),
+                credentials,
+                cancellationToken);
+
+            return response.Success
+                ? new PaymentProviderResult(true, PaymentProviderStatusEnum.Cancelled, TransactionId: recurrentPaymentId.Trim())
+                : Failure(response.ErrorMessage!);
+        }
+
+        public async Task<ApiResponse<CieloLinkRecurrence>> GetLinkRecurrenceAsync(
+            string recurrentPaymentId,
+            PaymentProviderContext? context,
+            CancellationToken cancellationToken = default)
+        {
+            var credentials = ResolveLinkCredentials(context, CieloIntegrationConfig.Parse(context?.PublicConfigJson));
+
+            return credentials is null
+                ? ApiResponse<CieloLinkRecurrence>.CreateFail(MissingLinkCredentialsMessage)
+                : await _cieloLinkProvider.GetRecurrenceAsync(recurrentPaymentId, credentials, cancellationToken);
+        }
+
         public async Task<PaymentProviderResult> CancelAsync(
             PaymentProviderOperation operation,
             CancellationToken cancellationToken = default)
@@ -301,6 +335,9 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo
             if (credentials is null)
                 return Failure(MissingLinkCredentialsMessage);
 
+            if (CieloLinkReferences.TryReadOrder(query.TransactionId, out var checkoutOrderNumber))
+                return await GetLinkOrderAsync(query.TransactionId, checkoutOrderNumber, credentials, cancellationToken);
+
             var orders = await _cieloLinkProvider.GetLinkOrdersAsync(
                 query.TransactionId,
                 credentials,
@@ -319,6 +356,23 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo
                 : Failure(link.ErrorMessage!);
         }
 
+        private async Task<PaymentProviderResult> GetLinkOrderAsync(
+            string reference,
+            string checkoutOrderNumber,
+            CieloLinkCredentials credentials,
+            CancellationToken cancellationToken)
+        {
+            var response = await _cieloLinkProvider.GetOrderAsync(checkoutOrderNumber, credentials, cancellationToken);
+            if (!response.Success)
+                return Failure(response.ErrorMessage!);
+
+            // Nesta consulta o orderNumber do corpo ja foi visto com o numero da loja: vale o pedido consultado.
+            var order = response.Data!;
+            order.CheckoutCieloOrderNumber = checkoutOrderNumber;
+
+            return MapLinkOrder(reference, order, order.RawPayload, isSuccess: true);
+        }
+
         /// <summary>
         /// Sem pedido pago, cancelar e apagar o link para que ninguem mais consiga paga-lo.
         /// Com pedido, o cancelamento vai para o pedido do Checkout Cielo.
@@ -334,6 +388,18 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo
             var credentials = ResolveLinkCredentials(context, config);
             if (credentials is null)
                 return Failure(MissingLinkCredentialsMessage);
+
+            // Num link recorrente cada mes e um pedido: estornar pelo link devolveria o mes mais recente.
+            if (CieloLinkReferences.TryReadOrder(linkId, out var orderReference))
+            {
+                var current = await _cieloLinkProvider.GetOrderAsync(orderReference, credentials, cancellationToken);
+                if (!current.Success)
+                    return Failure(current.ErrorMessage!);
+
+                return HasMovedMoney(current.Data)
+                    ? await VoidLinkOrderAsync(linkId, orderReference, amount, expectedStatus, credentials, cancellationToken)
+                    : CancelledLink(linkId, "Pedido do link de pagamento sem valor a devolver.");
+            }
 
             var orders = await _cieloLinkProvider.GetLinkOrdersAsync(linkId, credentials, cancellationToken);
             if (!orders.Success)
@@ -359,6 +425,18 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo
                     : Failure(deleted.ErrorMessage!);
             }
 
+            return await VoidLinkOrderAsync(
+                linkId, checkoutOrderNumber, amount, expectedStatus, credentials, cancellationToken);
+        }
+
+        private async Task<PaymentProviderResult> VoidLinkOrderAsync(
+            string reference,
+            string checkoutOrderNumber,
+            long? amount,
+            PaymentProviderStatusEnum expectedStatus,
+            CieloLinkCredentials credentials,
+            CancellationToken cancellationToken)
+        {
             var response = await _cieloLinkProvider.VoidOrderAsync(
                 checkoutOrderNumber,
                 amount,
@@ -372,7 +450,7 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo
             return new PaymentProviderResult(
                 IsSuccess: true,
                 Status: expectedStatus,
-                TransactionId: linkId,
+                TransactionId: reference,
                 Reference: checkoutOrderNumber,
                 Message: operation.ReturnMessage,
                 RawPayload: operation.RawPayload,
@@ -459,9 +537,12 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo
                 Sku = Read(request.Metadata, CieloMetadataKeys.LinkSku),
                 Shipping = new CieloLinkShipping
                 {
-                    Type = Read(request.Metadata, CieloMetadataKeys.LinkShippingType)
-                        ?? config.LinkShippingType
-                        ?? _options.LinkShippingType
+                    // A Cielo so aceita recorrencia sem frete.
+                    Type = recurrence is not null
+                        ? CieloLinkShippingTypes.WithoutShipping
+                        : Read(request.Metadata, CieloMetadataKeys.LinkShippingType)
+                            ?? config.LinkShippingType
+                            ?? _options.LinkShippingType
                 },
                 Recurrent = recurrence is null
                     ? null
@@ -478,6 +559,13 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo
             PaymentProviderRequest request,
             CieloIntegrationConfig config)
         {
+            // So o cartao de credito pode ser cobrado de novo sem o pagador: os outros meios nao criam recorrencia.
+            if (request.Recurrence is not null)
+                return new CieloLinkCustomConfiguration
+                {
+                    PaymentTypes = [new CieloLinkOption(CieloLinkPaymentTypes.CreditCard)]
+                };
+
             var configured = Read(request.Metadata, CieloMetadataKeys.LinkPaymentTypes) ?? config.LinkPaymentTypes;
             var paymentTypes = configured is null
                 ? [.. _options.LinkPaymentTypes]

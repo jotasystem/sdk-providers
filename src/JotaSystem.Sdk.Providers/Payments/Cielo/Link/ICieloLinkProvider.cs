@@ -53,5 +53,20 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo.Link
             long? amount = null,
             CieloLinkCredentials? credentials = null,
             CancellationToken cancellationToken = default);
+
+        /// <summary>Consulta uma recorrencia e os pedidos que ela ja gerou.</summary>
+        Task<ApiResponse<CieloLinkRecurrence>> GetRecurrenceAsync(
+            string recurrentPaymentId,
+            CieloLinkCredentials? credentials = null,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Desativa uma recorrencia: a Cielo para de gerar as proximas cobrancas. As ja feitas nao sao
+        /// canceladas e a recorrencia nao pode ser reativada.
+        /// </summary>
+        Task<ApiResponse<bool>> DeactivateRecurrenceAsync(
+            string recurrentPaymentId,
+            CieloLinkCredentials? credentials = null,
+            CancellationToken cancellationToken = default);
     }
 }
