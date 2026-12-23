@@ -73,8 +73,11 @@ namespace JotaSystem.Sdk.Providers.Payments.Cielo.Link.Models
         /// <summary>Ver <see cref="CieloLinkPaymentTypes"/>. Vazio mantem a configuracao da loja.</summary>
         public List<CieloLinkOption> PaymentTypes { get; set; } = [];
 
-        /// <summary><c>GooglePay</c>, <c>ApplePay</c> ou <c>ClickToPay</c>.</summary>
-        public List<CieloLinkOption> Wallets { get; set; } = [];
+        /// <summary>
+        /// <c>GooglePay</c>, <c>ApplePay</c> ou <c>ClickToPay</c>. Nulo quando nao ha carteira: a Cielo recusa
+        /// o link com lista vazia ("O array 'wallets' nao pode estar vazio").
+        /// </summary>
+        public List<CieloLinkOption>? Wallets { get; set; }
     }
 
     /// <summary>

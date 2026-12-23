@@ -98,6 +98,7 @@ namespace JotaSystem.Sdk.Providers.Tests.Providers
             Assert.Contains("""
                 "paymentTypes":[{"type":"CreditCard"},{"type":"Pix"}]
                 """.Trim(), creation);
+            Assert.DoesNotContain("wallets", creation);
         }
 
         [Fact]
@@ -524,6 +525,7 @@ namespace JotaSystem.Sdk.Providers.Tests.Providers
             var creation = handler.Requests[1].Content;
             Assert.Contains("\"shipping\":{\"type\":\"WithoutShipping\"}", creation);
             Assert.Contains("\"paymentTypes\":[{\"type\":\"CreditCard\"}]", creation);
+            Assert.DoesNotContain("wallets", creation);
         }
 
         [Fact]
